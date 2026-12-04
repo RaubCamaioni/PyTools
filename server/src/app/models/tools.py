@@ -40,6 +40,8 @@ class User(SQLModel, table=True):
     admin: bool = Field(default=False)
     banned: bool = Field(default=False)
     banned_until: Optional[datetime] = Field(default=None)  # a ban lifts itself after this (UTC)
+    # which GitHub account signs in to this one (github_hash()); empty until an older account's next sign-in
+    github_hash: Optional[str] = Field(default=None, index=True, unique=True)
     tools: Optional[list["Tool"]] = Relationship(back_populates="user")
 
     def __init__(self, **data: Any):
@@ -102,6 +104,37 @@ def get_user(session: Session, id: int) -> User:
         session.commit()
         session.refresh(new_user)
         return new_user
+
+
+# Account ids used to be hash_id() of the GitHub account id: eight digits, so two GitHub accounts could share one.
+# Those ids stay; accounts made since are numbered from here, outside the range of every hash_id().
+FIRST_ASSIGNED_USER_ID = 10**8
+
+
+def github_hash(github_id: int) -> str:
+    """What the database keeps of a GitHub account id: its whole SHA-256, never the id itself."""
+    return hashlib.sha256(f"github:{github_id}".encode()).hexdigest()
+
+
+def github_account_id(session: Session, github_id: int, reserved: tuple[int, ...] = ()) -> int:
+    """The id of the account a GitHub account signs in to, made or tied to it when this is its first sign-in
+    since accounts are found by github_hash. `reserved` ids are never tied to a GitHub account here."""
+    key = github_hash(github_id)
+    known = session.exec(select(User).where(User.github_hash == key)).first()
+    if known is not None:
+        return known.id
+    # an account from before: it sits at the short hash and is not tied to a GitHub account yet
+    older = session.get(User, hash_id(f"github:{github_id}"))
+    if older is not None and older.github_hash is None and older.id not in reserved:
+        older.github_hash = key
+        session.add(older)
+        session.commit()
+        return older.id
+    highest = session.exec(select(func.max(User.id))).one() or 0
+    new_user = User(id=max(highest + 1, FIRST_ASSIGNED_USER_ID), github_hash=key)
+    session.add(new_user)
+    session.commit()
+    return new_user.id
 
 
 def search_tools(
@@ -299,6 +332,11 @@ MIGRATIONS = [
     ("tool", "kind", "VARCHAR NOT NULL DEFAULT 'script'"),
     ("tool", "preview_svg", "VARCHAR NOT NULL DEFAULT ''"),
     ("tool", "meta", "JSON"),
+    ("user", "github_hash", "VARCHAR"),
+]
+# indexes on those columns, named as create_all names them in a new database
+MIGRATION_INDEXES = [
+    ("user", "CREATE UNIQUE INDEX IF NOT EXISTS ix_user_github_hash ON user (github_hash)"),
 ]
 
 
@@ -311,6 +349,10 @@ def migrate(engine_) -> None:
             if column not in present:
                 with engine_.begin() as conn:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
+    for table, statement in MIGRATION_INDEXES:
+        if table in inspector.get_table_names():
+            with engine_.begin() as conn:
+                conn.execute(text(statement))
 
 
 def format_stored_tools(engine_) -> int:

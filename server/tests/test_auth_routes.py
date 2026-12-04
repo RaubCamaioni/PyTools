@@ -128,18 +128,24 @@ def logged_in_id(github, account):
     return json.loads(c.get("/whoami").text)["id"]
 
 
+def account_of(github_id):
+    """The id of the account tied to a GitHub account id (models/tools.py: github_account_id)."""
+    with db.Session(db.engine) as session:
+        return session.exec(db.select(db.User.id).where(db.User.github_hash == db.github_hash(github_id))).one()
+
+
 def test_owner_github_id_maps_to_existing_user_id(github):
     # the account id never changes; the login name can, so it plays no part
     assert logged_in_id(github, {"id": 4242, "login": "renamed"}) == 49600918
 
 
 def test_the_owners_login_name_under_another_github_id_is_an_ordinary_user(github):
-    assert logged_in_id(github, {"id": 999, "login": "RaubCamaioni"}) == db.hash_id("github:999")
+    assert logged_in_id(github, {"id": 999, "login": "RaubCamaioni"}) == account_of(999) != 49600918
 
 
 def test_nobody_is_the_owner_when_no_owner_id_is_set(github, monkeypatch):
     monkeypatch.setattr(auth_routes, "OWNER_GITHUB_ID", None)
-    assert logged_in_id(github, {"id": 4242, "login": "RaubCamaioni"}) == db.hash_id("github:4242")
+    assert logged_in_id(github, {"id": 4242, "login": "RaubCamaioni"}) == account_of(4242) != 49600918
 
 
 @pytest.mark.parametrize("value,expected", [(None, None), ("", None), (" 4242 ", 4242)])
@@ -161,12 +167,12 @@ def test_owner_github_id_setting_must_be_a_number(monkeypatch):
         app_package._owner_github_id()
 
 
-def test_other_users_get_an_id_derived_from_their_github_id(github):
+def test_other_users_get_the_account_tied_to_their_github_id(github):
     c = TestClient(app)
     state = state_for(c)
     c.get("/auth/github", params={"code": "abc", "state": state}, follow_redirects=False)
     me = json.loads(c.get("/whoami").text)
-    assert me["id"] == db.hash_id("github:12345") and me["alias"] == "octocat"
+    assert me["id"] == account_of(12345) and me["alias"] == "octocat"
 
 
 def test_github_failure_is_403(github):

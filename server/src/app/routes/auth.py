@@ -16,7 +16,7 @@ from sqlmodel import Session
 
 from app import ENVIRONMENT, TEMPLATES, logger
 from app.models import tools as db
-from app.models.tools import SessionDep, User, get_user, hash_id, lift_expired_ban
+from app.models.tools import SessionDep, User, get_user, lift_expired_ban
 
 router = APIRouter()
 
@@ -167,7 +167,8 @@ async def auth_github(request: Request, code: str, state: str, session: SessionD
         raise HTTPException(status_code=403, detail="GitHub login failed")
 
     is_owner = OWNER_GITHUB_ID is not None and account["id"] == OWNER_GITHUB_ID
-    user_id = OWNER_USER_ID if is_owner else hash_id(f"github:{account['id']}")
+    # the owner's account is named by the setting alone, so no other login is ever tied to its id
+    user_id = OWNER_USER_ID if is_owner else db.github_account_id(session, account["id"], reserved=(OWNER_USER_ID,))
     user = get_user(session, user_id)
     lift_expired_ban(session, user)
     if user.banned:
