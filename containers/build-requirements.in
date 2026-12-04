@@ -1,0 +1,3 @@
+# what builds the packages that are installed from source in the images (sandboxcore, and this repository's own
+# two); installed first, by hash, so that pip fetches no build tool on its own
+setuptools>=70.1

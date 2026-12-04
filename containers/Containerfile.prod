@@ -5,22 +5,29 @@
 # Run it with: --device /dev/fuse --security-opt unmask=ALL (see sandboxcore's system/README.md).
 # Check it: podman exec --user podman -e XDG_RUNTIME_DIR=/run/user/1000 <name> sandboxcore-doctor
 
-# the same version as the sandboxcore pin in server/pyproject.toml
-FROM docker.io/raubcamaioni/sandboxcore-base:0.2.1
+# the same version as the sandboxcore pin in server/pyproject.toml; the digest is what is used, the tag
+# only says which release it is (docker.io/raubcamaioni/sandboxcore-base:0.2.1 on 2026-12-04)
+FROM docker.io/raubcamaioni/sandboxcore-base:0.2.1@sha256:663fc4f01175b3dc2dd8c36bd175a93ee7270bc2429e31a5ff77898ea068ab1e
 
 # the commit the image was built from, shown bottom-right on every page (CI passes GIT_SHA).
 # A file, not ENV: the app is a systemd user service and does not inherit the container environment.
 ARG GIT_SHA=
 RUN echo "$GIT_SHA" > /etc/pytools-commit
 
-# server dependencies first (cached layer unless pyproject.toml changes), then the code itself
-COPY server/pyproject.toml /tmp/server/pyproject.toml
+# server dependencies first (cached layer unless a lock file changes), then the code itself.
+# Every package comes at the version and hash in server/requirements.lock (README: "Dependencies"); pip refuses
+# anything else. setuptools is installed first, also by hash: it builds what is installed from source
+# (sandboxcore, the app) with --no-build-isolation, where pip would otherwise fetch a build tool unpinned.
+# `pip check` stops the build when the lock file no longer covers server/pyproject.toml.
+COPY containers/build-requirements.lock server/requirements.lock /tmp/locks/
 RUN python3.12 -m venv /venvs/server && \
-  /venvs/server/bin/pip install --no-cache-dir /tmp/server && \
-  /venvs/server/bin/pip uninstall -y pytools
+  /venvs/server/bin/pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/locks/build-requirements.lock && \
+  /venvs/server/bin/pip install --no-cache-dir --require-hashes --no-build-isolation -r /tmp/locks/requirements.lock
 COPY server /tmp/server
-RUN /venvs/server/bin/pip install --no-cache-dir --no-deps /tmp/server && \
-  rm -rf /tmp/server
+RUN /venvs/server/bin/pip install --no-cache-dir --no-deps --no-build-isolation /tmp/server && \
+  /venvs/server/bin/pip check && \
+  /venvs/server/bin/pip uninstall -y setuptools && \
+  rm -rf /tmp/server /tmp/locks
 
 # the app as a systemd user service of `podman`
 COPY --chown=podman:podman containers/app/pywebtools.service /home/podman/.config/systemd/user/pywebtools.service
