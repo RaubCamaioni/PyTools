@@ -35,6 +35,7 @@ app.add_middleware(
     secret_key=ENVIRONMENT.SESSION_KEY,
     session_cookie="pytools_session",
     path=ENVIRONMENT.ROOT_PATH or "/",
+    https_only=ENVIRONMENT.SESSION_HTTPS_ONLY,
 )
 
 

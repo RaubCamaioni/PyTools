@@ -21,6 +21,16 @@ def _owner_github_id() -> Optional[int]:
     return int(value)
 
 
+def _session_https_only() -> bool:
+    """SESSION_HTTPS_ONLY: whether browsers send the session cookie over https only. On unless it says otherwise."""
+    value = os.environ.get("SESSION_HTTPS_ONLY", "").strip().lower()
+    if value in ("", "1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise ValueError("SESSION_HTTPS_ONLY must be true or false")
+
+
 @dataclass
 class _ENVIRONMENT:
     SESSION_KEY: str = os.environ.get("SESSION_KEY")
@@ -34,6 +44,9 @@ class _ENVIRONMENT:
     OWNER_GITHUB_ID: Optional[int] = _owner_github_id()
     # the URL prefix the app is served under, e.g. "/tools" behind a reverse proxy; "" at the root
     ROOT_PATH: str = os.environ.get("ROOT_PATH", "").rstrip("/")
+    # the session cookie carries the Secure flag, so a browser never sends it over plain http;
+    # set SESSION_HTTPS_ONLY=false only to develop locally without https
+    SESSION_HTTPS_ONLY: bool = _session_https_only()
     # each model's default build (model.stl, model.step) under <MODELS_DIR>/<tool id>/, beside the database
     MODELS_DIR: Path = Path(os.environ.get("MODELS_DIR") or (Path(os.environ.get("DATABASE") or "/data/db").parent / "models"))
     # SANDBOX_* variables all have defaults; see SandboxConfig
