@@ -1,3 +1,5 @@
+import asyncio
+import concurrent.futures
 from fastapi import Request, APIRouter, UploadFile, Query
 from fastapi.responses import HTMLResponse
 from fastapi.exceptions import HTTPException
@@ -151,6 +153,23 @@ async def _parse_metadata(request: Request) -> dict:
         raise HTTPException(status_code=400, detail=str(e))
 
 
+# The word filter and the formatter are plain computing on text a stranger chose. They run off the event loop,
+# so the site keeps answering meanwhile, and an upload that needs longer than this is refused.
+CHECK_SECONDS = 10
+# A thread cannot be stopped: a check that ran out of time keeps its worker until it ends. Two workers bound
+# what such uploads can occupy; while both are taken, further uploads wait and are refused at the time limit.
+_check_workers = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="upload-check")
+
+
+async def _checked(function, *args):
+    """function(*args) in a worker thread, or a 400 when the answer does not come within CHECK_SECONDS."""
+    work = asyncio.get_running_loop().run_in_executor(_check_workers, function, *args)
+    try:
+        return await asyncio.wait_for(work, CHECK_SECONDS)
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=400, detail="The code took too long to check. Simplify it and try again.")
+
+
 async def _read_code(file: Optional[UploadFile], filter) -> Optional[Source]:
     """The uploaded file as accepted source, or None when the form's file input was left empty."""
     if file is None or not file.filename:
@@ -161,7 +180,7 @@ async def _read_code(file: Optional[UploadFile], filter) -> Optional[Source]:
         source = accept_source(data, file.filename)
     except SourceError as e:
         raise HTTPException(status_code=400, detail=str(e))
-    if not filter.is_clean(source.code):
+    if not await _checked(filter.is_clean, source.code):
         raise HTTPException(status_code=400, detail="Blocked by profanity filter.")
     return source
 
@@ -233,7 +252,7 @@ async def tool_update(
 
 async def _create_tool(user_id: int, source: Source) -> tools.Tool:
     """Prepare the code, read its signature in the sandbox (never parsed here), and build the tool."""
-    source = tools.prepare_source(source)
+    source = await _checked(tools.prepare_source, source)
     try:
         signature = await tools_routes.sandbox.inspect(source)
     except (SignatureError, SourceError) as e:

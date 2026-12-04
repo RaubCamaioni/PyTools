@@ -430,6 +430,57 @@ def format_source(tool_source: str) -> str:
         formatted = black.format_str(tool_source, mode=black.Mode(line_length=MAX_LINE_LENGTH))
     except black.InvalidInput as e:
         raise HTTPException(status_code=400, detail=f"Python Syntax Error: {e}")
+    except RecursionError:
+        # brackets or expressions nested deeper than the formatter can follow
+        raise HTTPException(status_code=400, detail="Python Syntax Error: the code is nested too deeply to format")
+    if not formatted.endswith("\n"):
+        formatted += "\n"
+    return formatted
+
+
+# how long the formatter may work on one upload before its process is stopped
+FORMAT_SECONDS = 10
+# all the formatter's process gets from the app's environment: never the session key or the OAuth secret
+FORMAT_CHILD_ENVIRONMENT = ("PATH", "HOME", "LANG", "LC_ALL", "SYSTEMROOT", "TEMP", "TMP")
+
+
+def format_child() -> str:
+    """The script the formatter's process runs (app/utility/format_child.py)."""
+    from pathlib import Path
+
+    return str(Path(__file__).parent.parent / "utility" / "format_child.py")
+
+
+def format_upload(tool_source: str) -> str:
+    """format_source for code that was just uploaded: the same result, worked out in a child process. On some
+    input black runs for minutes, takes memory without bound or ends its process; the child is stopped at
+    FORMAT_SECONDS and takes only itself down. Blocks while the child works: call it off the event loop.
+    """
+    import os
+    import subprocess
+    import sys
+
+    environment = {name: os.environ[name] for name in FORMAT_CHILD_ENVIRONMENT if name in os.environ}
+    try:
+        child = subprocess.run(
+            [sys.executable, "-I", format_child(), str(MAX_LINE_LENGTH)],
+            input=tool_source.encode("utf-8"),
+            capture_output=True,
+            timeout=FORMAT_SECONDS,  # the child is killed when it runs out
+            env=environment,
+        )
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=400, detail="Python Syntax Error: the code took too long to format, simplify it")
+    try:
+        reply = json.loads(child.stdout) if child.returncode == 0 else None
+    except ValueError:
+        reply = None
+    if not isinstance(reply, dict) or not isinstance(reply.get("formatted", reply.get("error")), str):
+        logger.warning("the formatter's process ended with %s: %s", child.returncode, child.stderr[-300:])
+        raise HTTPException(status_code=400, detail="Python Syntax Error: the code could not be formatted")
+    if "error" in reply:
+        raise HTTPException(status_code=400, detail=f"Python Syntax Error: {reply['error']}")
+    formatted = reply["formatted"]
     if not formatted.endswith("\n"):
         formatted += "\n"
     return formatted
@@ -437,7 +488,7 @@ def format_source(tool_source: str) -> str:
 
 def prepare_source(source: Source) -> Source:
     """The code as it is stored: black-formatted at the page's line length, every line within it."""
-    code = format_source(source.code)
+    code = format_upload(source.code)
     # black wraps code but leaves long strings and comments alone, so those still need the author
     check_line_lengths(code)
     return Source(source.language, source.entrypoint, code)
