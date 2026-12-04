@@ -19,18 +19,21 @@ on:
         type: boolean
         default: true
 
+# The actions are pinned to commits, with the release each commit is in the comment beside it: a tag such as
+# `v6` can be moved to other code, a commit cannot. Update a pin by replacing both the commit and the comment.
+
 env:
   PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
 
 jobs:
   app:
-    # published after the sandbox image: the server restarts the app when a new app image appears and the app
-    # pulls the sandbox image as it starts, so that image must already be the new one
+    # published after the sandbox image: the app image names the sandbox image it runs by the digest that job
+    # pushed (build argument SANDBOX_IMAGE), so the pin on the app image fixes the sandbox image as well
     needs: sandbox
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Check that the release tag matches the package version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -43,7 +46,7 @@ jobs:
 
       - name: Extract Docker image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ secrets.DOCKER_USERNAME }}/pywebtools
           # only two tags per release (latest and the version) so Docker Hub is not littered with
@@ -55,22 +58,35 @@ jobs:
 
       - name: Login to Docker Hub
         if: env.PUBLISH == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      # a pull request or a push to main pushes nothing, so there is no digest: that app image is not published
+      # either, and it falls back to `latest` (server/src/app/__init__.py)
+      - name: Check that the sandbox image was pushed
+        if: env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ needs.sandbox.outputs.digest }}
+        run: |
+          if ! echo "$DIGEST" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "the sandbox job gave no image digest ('$DIGEST'): refusing to publish an app that would run pywebtools-sandbox:latest"
+            exit 1
+          fi
 
       - name: Build the app image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: ./containers/Containerfile.prod
           push: ${{ env.PUBLISH == 'true' }}
           build-args: |
             GIT_SHA=${{ github.sha }}
+            SANDBOX_IMAGE=${{ env.PUBLISH == 'true' && format('docker.io/{0}/pywebtools-sandbox@{1}', secrets.DOCKER_USERNAME, needs.sandbox.outputs.digest) || '' }}
           tags: ${{ steps.meta.outputs.tags }}
           # org.opencontainers.image.revision lets the server skip a restart for an image it already runs
           labels: ${{ steps.meta.outputs.labels }}
@@ -82,9 +98,12 @@ jobs:
 
   sandbox:
     runs-on: ubuntu-latest
+    outputs:
+      # the digest of the image as pushed; empty when nothing was pushed
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # checked here too: this image is published first, so a wrong tag must stop it before it is pushed
       - name: Check that the release tag matches the package version
@@ -98,7 +117,7 @@ jobs:
 
       - name: Extract Docker image metadata
         id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
           images: ${{ secrets.DOCKER_USERNAME }}/pywebtools-sandbox
           # only two tags per release (latest and the version) so Docker Hub is not littered with
@@ -110,16 +129,17 @@ jobs:
 
       - name: Login to Docker Hub
         if: env.PUBLISH == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
           username: ${{ secrets.DOCKER_USERNAME }}
           password: ${{ secrets.DOCKER_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Build the sandbox image
-        uses: docker/build-push-action@v6
+        id: build
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: ./containers/Containerfile.sandbox

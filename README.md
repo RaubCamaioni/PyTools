@@ -139,8 +139,11 @@ The GitHub OAuth callback then becomes `https://<host>/tools/auth/github`, in bo
 OAuth app's settings and `GITHUB_REDIRECT_URI`.
 
 `GET /healthz` reports whether the sandbox self-test has passed; tool runs return 503
-until it has. The app pulls the sandbox image itself and re-checks it periodically, so
-a new sandbox image is picked up without restarting the app.
+until it has. The app pulls the sandbox image itself. A published app image names the
+sandbox image that was built with it by digest (the image build writes it to
+`/etc/pytools-sandbox-image`), so a new sandbox image reaches a server only with a new app
+image. Where that file is missing or empty, as in local development, the app uses
+`pywebtools-sandbox:latest`; `SANDBOX_IMAGE` overrides both.
 
 ## Development
 

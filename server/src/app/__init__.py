@@ -7,6 +7,19 @@ from typing import Optional
 
 from sandboxcore.host import SandboxConfig
 
+# written by the image build (containers/Containerfile.prod): the sandbox image built with this app, by digest
+SANDBOX_IMAGE_FILE = Path("/etc/pytools-sandbox-image")
+
+
+def _default_sandbox_image() -> str:
+    """The sandbox image to run when SANDBOX_IMAGE is not set: the one the image build named by digest, so the
+    pin on the app image fixes it too. `latest` only where no build named one (local development)."""
+    try:
+        image = SANDBOX_IMAGE_FILE.read_text().strip()
+    except OSError:
+        image = ""
+    return image or "docker.io/raubcamaioni/pywebtools-sandbox:latest"
+
 
 REQUIRED_ENVIRONMENT = ("SESSION_KEY", "DATABASE")
 
@@ -39,7 +52,7 @@ class _ENVIRONMENT:
     # SANDBOX_* variables all have defaults; see SandboxConfig
     sandbox: SandboxConfig = field(
         default_factory=lambda: SandboxConfig.from_environment(
-            os.environ, image="docker.io/raubcamaioni/pywebtools-sandbox:latest", run_dir="/tmp/pywebtools-runs"
+            os.environ, image=_default_sandbox_image(), run_dir="/tmp/pywebtools-runs"
         )
     )
 
