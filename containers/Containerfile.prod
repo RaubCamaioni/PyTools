@@ -27,4 +27,10 @@ COPY --chown=podman:podman containers/app/pywebtools.service /home/podman/.confi
 RUN ln -s ../pywebtools.service /home/podman/.config/systemd/user/default.target.wants/pywebtools.service && \
   chown -R podman:podman /home/podman/.config
 
+# the sandbox image this app runs, by digest: CI passes the digest of the sandbox image it has just pushed, so
+# pinning the app image pins the sandbox image too. Empty when nothing was published (a pull request build, a
+# local build): the app then uses `latest`. A file for the same reason as the commit.
+ARG SANDBOX_IMAGE=
+RUN echo "$SANDBOX_IMAGE" > /etc/pytools-sandbox-image
+
 EXPOSE 8080
