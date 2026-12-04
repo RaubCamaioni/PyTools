@@ -1,7 +1,9 @@
 # Sandbox runtime image: executes one uploaded Python tool per container.
 # Launched by the app's PodmanRunner with the limits in docs/superpowers/specs/2026-10-19-podman-sandbox-runner-design.md.
 
-FROM python:3.12-slim-bookworm
+# the digest is what is used (the multi-platform index of python:3.12-slim-bookworm on 2026-12-04); replace it
+# to take a newer build of that tag
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
 
 # fonts-dejavu-core: models emboss labels with CadQuery's text(), which needs a font file;
 # fontconfig-config gives OCCT's font manager its config, so runs print no fontconfig error
@@ -21,9 +23,17 @@ RUN useradd -u 1001 -m app && mkdir -p /venvs && chown app:app /venvs
 
 USER app
 COPY --chown=app:app sandbox /tmp/sandbox
+COPY --chown=app:app containers/build-requirements.lock /tmp/sandbox/build-requirements.lock
+# Every package comes at the version and hash in sandbox/requirements.lock (README: "Dependencies"); pip refuses
+# anything else. setuptools is installed first, also by hash: it builds what is installed from source with
+# --no-build-isolation, where pip would otherwise fetch a build tool unpinned. `pip check` stops the build when
+# the lock file no longer covers sandbox/pyproject.toml.
 RUN python3 -m venv /venvs/sandbox && \
-  /venvs/sandbox/bin/pip install --no-cache-dir /tmp/sandbox && \
-  /venvs/sandbox/bin/pip uninstall -y pip && \
+  /venvs/sandbox/bin/pip install --no-cache-dir --require-hashes --only-binary :all: -r /tmp/sandbox/build-requirements.lock && \
+  /venvs/sandbox/bin/pip install --no-cache-dir --require-hashes --no-build-isolation -r /tmp/sandbox/requirements.lock && \
+  /venvs/sandbox/bin/pip install --no-cache-dir --no-deps --no-build-isolation /tmp/sandbox && \
+  /venvs/sandbox/bin/pip check && \
+  /venvs/sandbox/bin/pip uninstall -y setuptools pip && \
   cp -r /tmp/sandbox/stubs /venvs/stubs && \
   rm -rf /tmp/sandbox
 

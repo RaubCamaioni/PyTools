@@ -153,6 +153,28 @@ python -m venv .venv && .venv/bin/pip install -e ".[dev]"
 The tests that exercise the runner against a real nested podman and the sandbox image
 are marked `integration`. The sandbox package has its own tests under `sandbox/tests`.
 
+### Dependencies
+
+`pyproject.toml` in `server/` and `sandbox/` says what each package needs; the images
+install exactly what `requirements.lock` beside it lists, every file checked against its
+hash (`pip install --require-hashes`). After changing a `pyproject.toml`, or to take newer
+releases, write the lock file again with [uv](https://docs.astral.sh/uv/) and commit it.
+Delete the old file first, or add `--upgrade`: uv otherwise keeps the versions already in it.
+
+```bash
+(cd server  && rm requirements.lock && uv pip compile pyproject.toml --generate-hashes --python-platform x86_64-manylinux_2_34 --python-version 3.12 -o requirements.lock)
+(cd sandbox && rm requirements.lock && uv pip compile pyproject.toml --generate-hashes --python-platform x86_64-manylinux_2_36 --python-version 3.12 -o requirements.lock)
+(cd containers && rm build-requirements.lock && uv pip compile build-requirements.in --generate-hashes --python-platform x86_64-manylinux_2_34 --python-version 3.12 -o build-requirements.lock)
+```
+
+The platforms are the glibc of each base image (UBI 9 for the app, Debian bookworm for the
+sandbox); the lock files are for x86-64, which is what the workflow builds.
+`containers/build-requirements.lock` holds setuptools, which builds the packages that are
+installed from source. The base images are named by digest in the two Containerfiles; to
+take a newer base image, replace the digest. The tests in
+`server/tests/test_dependency_locks.py` fail when a lock file no longer covers its
+`pyproject.toml`.
+
 The stylesheet is a Tailwind build. After changing `server/src/app/webapp/static/input.css`
 rebuild `output.css` with the Tailwind CLI:
 
