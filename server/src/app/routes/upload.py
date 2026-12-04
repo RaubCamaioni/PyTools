@@ -216,7 +216,10 @@ async def _create_tool(user_id: int, source: Source) -> tools.Tool:
 async def user_settings(
     request: Request,
     session: SessionDep,
+    filter: FilterDep,
 ):
+    from app.utility.alias import checked_alias
+
     user = current_user(request, session)
     if user is None:
         raise HTTPException(status_code=404, detail="Requires Login.")
@@ -224,7 +227,7 @@ async def user_settings(
     form_data = await request.form()
 
     if "alias" in form_data:
-        user.alias = str(form_data["alias"])
+        user.alias = checked_alias(form_data["alias"], filter)
 
     session.commit()
 
