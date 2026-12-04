@@ -89,6 +89,7 @@ def keep_default_build(tool: tools.Tool, build: dict) -> None:
 
 def store_default_files(tool_id: int, build: dict) -> None:
     """The default STL and STEP beside the database (from read_default_build)."""
+    require_free_space(build)
     target = ENVIRONMENT.MODELS_DIR / str(tool_id)
     target.mkdir(parents=True, exist_ok=True)
     for name, data in build["files"].items():
@@ -98,6 +99,36 @@ def store_default_files(tool_id: int, build: dict) -> None:
 def forget_build(tool_id: int) -> None:
     """Remove a tool's stored default build (it was deleted, or its new code is no longer a model)."""
     shutil.rmtree(ENVIRONMENT.MODELS_DIR / str(tool_id), ignore_errors=True)
+
+
+# A stored build is kept for as long as its tool exists, on the disk the whole server shares. Below this much
+# free space no further build is stored, so uploads alone cannot fill the disk.
+MIN_FREE_BYTES = 2 * 1024**3
+# Tools one account may have. An admin and the owner's account (the site's own tools) are not limited.
+MAX_TOOLS_PER_ACCOUNT = 100
+
+
+def require_free_space(build: dict) -> None:
+    """507 unless the disk that holds the stored builds keeps MIN_FREE_BYTES free with this build written."""
+    directory = ENVIRONMENT.MODELS_DIR
+    while not directory.exists() and directory != directory.parent:  # created with the first build
+        directory = directory.parent
+    needed = sum(len(data) for data in build["files"].values())
+    if shutil.disk_usage(directory).free - needed < MIN_FREE_BYTES:
+        logger.warning("model build refused: less than %s bytes would stay free under %s", MIN_FREE_BYTES, directory)
+        raise HTTPException(status_code=507, detail="The server's model storage is full. Try again later.")
+
+
+def require_room_for_a_tool(session, user: User) -> None:
+    """400 when the account already has MAX_TOOLS_PER_ACCOUNT tools."""
+    from app.routes.auth import OWNER_USER_ID
+
+    if user.admin or user.id == OWNER_USER_ID:
+        return
+    count = session.exec(tools.select(tools.func.count()).select_from(tools.Tool).where(tools.Tool.user_id == user.id)).one()
+    if count >= MAX_TOOLS_PER_ACCOUNT:
+        detail = f"This account already has {MAX_TOOLS_PER_ACCOUNT} tools, the most an account may have. Delete one first."
+        raise HTTPException(status_code=400, detail=detail)
 
 
 def _uploader(request: Request, session) -> User:
@@ -144,6 +175,7 @@ async def tool_create(
 ):
     """The dialog's [create]: a new tool from its file and its metadata."""
     user = _uploader(request, session)
+    require_room_for_a_tool(session, user)
     parsed = await _parse_metadata(request)
     upload = await _read_code(file, filter)
     if upload is None:
@@ -151,6 +183,7 @@ async def tool_create(
     tool = await _create_tool(user.id, upload)
     build = read_default_build(await validate_model(tool)) if tool.kind == "model" else None
     if build is not None:
+        require_free_space(build)  # before the row exists: a refused build leaves nothing behind
         keep_default_build(tool, build)
     session.add(tool)
     session.commit()
