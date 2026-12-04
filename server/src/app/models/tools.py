@@ -430,6 +430,9 @@ def format_source(tool_source: str) -> str:
         formatted = black.format_str(tool_source, mode=black.Mode(line_length=MAX_LINE_LENGTH))
     except black.InvalidInput as e:
         raise HTTPException(status_code=400, detail=f"Python Syntax Error: {e}")
+    except RecursionError:
+        # brackets or expressions nested deeper than the formatter can follow
+        raise HTTPException(status_code=400, detail="Python Syntax Error: the code is nested too deeply to format")
     if not formatted.endswith("\n"):
         formatted += "\n"
     return formatted
