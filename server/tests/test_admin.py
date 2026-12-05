@@ -46,7 +46,7 @@ def test_startup_pass_formats_stored_tools_once():
         ],
     )
     assert db.format_stored_tools(engine) == 1
-    assert db.format_stored_tools(engine) == 0  # idempotent
+    assert db.format_stored_tools(engine) == 0  # the same black: not run again (tests/test_stored_format.py)
     with Session(engine) as session:
         codes = {t.id: t.code for t in session.exec(db.select(db.Tool))}
     assert codes[1] == "# tag\ndef a(x: int = 1) -> int:\n    return x\n"

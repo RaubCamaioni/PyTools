@@ -355,33 +355,71 @@ def migrate(engine_) -> None:
                 conn.execute(text(statement))
 
 
+class DoneMigration(SQLModel, table=True):
+    """One-time data migrations that have run."""
+
+    name: str = Field(primary_key=True)
+
+
+# The DoneMigration row that names the formatter the stored tools were last brought up to; the black version and
+# the line length follow it. There is one such row at a time.
+STORED_FORMAT_PREFIX = "stored-format:"
+# All the time one start may spend on reformatting stored tools. A tool takes a fraction of a second; one that
+# needs the whole of FORMAT_SECONDS is skipped, and enough of those must not keep the site down for long.
+STORED_FORMAT_SECONDS = 300
+
+
+def stored_format_name() -> str:
+    """What DoneMigration holds once the stored tools were formatted by this black at this line length."""
+    return f"{STORED_FORMAT_PREFIX}black-{black.__version__}-{MAX_LINE_LENGTH}"
+
+
 def format_stored_tools(engine_) -> int:
     """Bring every stored tool up to the upload standard (black at the page's line length,
-    one trailing newline); safe to run on every start. Returns how many tools changed.
-    A tool the formatter cannot parse is left as it is and logged.
+    one trailing newline). Returns how many tools changed.
+
+    The site does not answer while this runs, and the code is whatever users stored. So the pass runs only on the
+    first start with a new black (or line length), the only time its result can differ: DoneMigration remembers
+    the formatter it last ran with. Each tool is formatted in the child process uploads use (format_upload), with
+    its time and memory limit, never inside the app. A tool the formatter cannot parse, takes too long over or
+    dies on is left as it is and logged; it is not tried again until black changes.
     """
-    changed = 0
+    import time
+
+    name = stored_format_name()
+    changed = skipped = 0
     with Session(engine_) as session:
-        for tool in session.exec(select(Tool)):
+        if session.get(DoneMigration, name) is not None:
+            return 0
+        earlier = select(DoneMigration).where(DoneMigration.name.startswith(STORED_FORMAT_PREFIX, autoescape=True))
+        for row in session.exec(earlier).all():
+            session.delete(row)
+        session.add(DoneMigration(name=name))
+        deadline = time.monotonic() + STORED_FORMAT_SECONDS
+        tools = session.exec(select(Tool).order_by(Tool.id)).all()
+        for position, tool in enumerate(tools):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                skipped += len(tools) - position
+                logger.warning("out of time: the stored tools from id %s on were not reformatted", tool.id)
+                break
             try:
-                formatted = format_source(tool.code)
+                formatted = format_upload(tool.code, seconds=min(FORMAT_SECONDS, remaining))
             except HTTPException as e:
                 logger.warning("tool %s (%s) not reformatted: %s", tool.id, tool.name, e.detail)
+                skipped += 1
+                continue
+            except Exception as e:  # no formatter process at all, output that is not text: never a reason not to start
+                logger.warning("tool %s (%s) not reformatted: %r", tool.id, tool.name, e)
+                skipped += 1
                 continue
             if formatted != tool.code:
                 tool.code = formatted
                 session.add(tool)
                 changed += 1
         session.commit()
-    if changed:
-        logger.info("reformatted %s stored tool(s) to the upload standard", changed)
+    logger.info("stored tools checked against %s: %s reformatted, %s left as they were", name, changed, skipped)
     return changed
-
-
-class DoneMigration(SQLModel, table=True):
-    """One-time data migrations that have run."""
-
-    name: str = Field(primary_key=True)
 
 
 def copy_json_tags(engine_) -> int:
@@ -493,10 +531,11 @@ def format_child() -> str:
     return str(Path(__file__).parent.parent / "utility" / "format_child.py")
 
 
-def format_upload(tool_source: str) -> str:
-    """format_source for code that was just uploaded: the same result, worked out in a child process. On some
-    input black runs for minutes, takes memory without bound or ends its process; the child is stopped at
-    FORMAT_SECONDS and takes only itself down. Blocks while the child works: call it off the event loop.
+def format_upload(tool_source: str, seconds: Optional[float] = None) -> str:
+    """format_source for code a user wrote (an upload, or a stored tool at start-up): the same result, worked out
+    in a child process. On some input black runs for minutes, takes memory without bound or ends its process;
+    the child is stopped at FORMAT_SECONDS (or the shorter `seconds`) and takes only itself down. Blocks while
+    the child works: call it off the event loop.
     """
     import os
     import subprocess
@@ -508,7 +547,7 @@ def format_upload(tool_source: str) -> str:
             [sys.executable, "-I", format_child(), str(MAX_LINE_LENGTH)],
             input=tool_source.encode("utf-8"),
             capture_output=True,
-            timeout=FORMAT_SECONDS,  # the child is killed when it runs out
+            timeout=FORMAT_SECONDS if seconds is None else seconds,  # the child is killed when it runs out
             env=environment,
         )
     except subprocess.TimeoutExpired:

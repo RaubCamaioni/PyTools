@@ -143,5 +143,11 @@ def test_a_stored_tool_the_formatter_cannot_follow_does_not_stop_the_start(monke
     def overflow(*args, **kwargs):
         raise RecursionError("maximum recursion depth exceeded")
 
+    # stored tools are formatted in the child process (tests/test_stored_format.py); should the formatter ever
+    # run or fail inside the app all the same, the tool is skipped and the start goes on
     monkeypatch.setattr(black, "format_str", overflow)
+    monkeypatch.setattr(db, "format_upload", lambda code, seconds=None: db.format_source(code))
+    assert db.format_stored_tools(engine) == 0
+    monkeypatch.setattr(black, "__version__", "0.0.0")  # another black: the pass runs again
+    monkeypatch.setattr(db, "format_upload", overflow)
     assert db.format_stored_tools(engine) == 0
