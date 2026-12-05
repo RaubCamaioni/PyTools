@@ -113,7 +113,8 @@ The environment file holds:
 |---|---|
 | `SESSION_KEY` | Secret for the signed session cookie (required). |
 | `DATABASE` | Path of the SQLite database, for example `/data/database.db` (required). |
-| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_REDIRECT_URI` | GitHub OAuth login. Without them the site runs with login disabled. |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | GitHub OAuth login. Without them the site runs with login disabled. |
+| `GITHUB_REDIRECT_URI` | The address GitHub sends the browser back to after a login: this site's own `/auth/github`, for example `https://<host>/auth/github`, the same as the callback URL in the GitHub OAuth app. It has no default: when `GITHUB_CLIENT_ID` is set and this is missing or empty, the app refuses to start. |
 | `OWNER_GITHUB_ID` | The numeric id of the GitHub account that owns the site's own tools: the `id` field of `https://api.github.com/users/<login>`. It does not change when the account is renamed. When it is not set, no login is given the owner's account. |
 | `ROOT_PATH` | The URL prefix the app is served under when it does not own the whole host, for example `/tools`. Empty (the default) at the root. |
 | `SESSION_HTTPS_ONLY` | Whether the session cookie is marked `Secure`, so browsers send it over https only. On by default; set it to `false` only to develop locally over plain http, where login would otherwise not stick. |
@@ -137,7 +138,8 @@ location /tools/ {
 ```
 
 The GitHub OAuth callback then becomes `https://<host>/tools/auth/github`, in both the
-OAuth app's settings and `GITHUB_REDIRECT_URI`.
+OAuth app's settings and `GITHUB_REDIRECT_URI` (which has no default and must be set
+whenever `GITHUB_CLIENT_ID` is).
 
 `GET /healthz` reports whether the sandbox self-test has passed; tool runs return 503
 until it has. The app pulls the sandbox image itself. A published app image names the

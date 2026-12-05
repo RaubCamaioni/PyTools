@@ -2,7 +2,8 @@
 
 The site needs a GitHub OAuth app (Settings > Developer settings > OAuth Apps) whose
 callback URL is GITHUB_REDIRECT_URI; its client id/secret come from the environment.
-Without them the site still runs, with the login button disabled.
+Without them the site still runs, with the login button disabled. With a client id the
+callback URL must be set too: the app does not start without it (app/__init__.py).
 """
 
 import secrets
@@ -36,13 +37,14 @@ class GitHubOAuth:
     TOKEN_URL = "https://github.com/login/oauth/access_token"
     USER_URL = "https://api.github.com/user"
 
-    def __init__(self, client_id: Optional[str], client_secret: Optional[str], redirect_uri: str):
+    def __init__(self, client_id: Optional[str], client_secret: Optional[str], redirect_uri: Optional[str]):
         self.client_id, self.client_secret, self.redirect_uri = client_id, client_secret, redirect_uri
         self.transport: Optional[httpx.AsyncBaseTransport] = None  # tests inject a MockTransport
 
     @property
     def configured(self) -> bool:
-        return bool(self.client_id and self.client_secret)
+        # no login without a return address of our own: GitHub would fall back to whatever its OAuth app names
+        return bool(self.client_id and self.client_secret and self.redirect_uri)
 
     def login_url(self, state: str) -> str:
         query = {"client_id": self.client_id, "redirect_uri": self.redirect_uri, "scope": "read:user", "state": state}

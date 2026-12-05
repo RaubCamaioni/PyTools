@@ -53,7 +53,10 @@ class _ENVIRONMENT:
     # GitHub login is optional: without the keys the site runs with login disabled
     GITHUB_CLIENT_ID: Optional[str] = os.environ.get("GITHUB_CLIENT_ID")
     GITHUB_CLIENT_SECRET: Optional[str] = os.environ.get("GITHUB_CLIENT_SECRET")
-    GITHUB_REDIRECT_URI: str = os.environ.get("GITHUB_REDIRECT_URI", "https://pywebtools.com/auth/github")
+    # Where GitHub sends the browser back with the login code: this site's own /auth/github. There is no default.
+    # A default names one domain for good, and whoever holds that domain once the site has moved on would be
+    # sent every user's login code.
+    GITHUB_REDIRECT_URI: Optional[str] = os.environ.get("GITHUB_REDIRECT_URI")
     # the GitHub account that owns the tools uploaded under the original (Google) account: its numeric id
     # (the "id" at https://api.github.com/users/<login>), which stays the same when the login name changes
     OWNER_GITHUB_ID: Optional[int] = _owner_github_id()
@@ -80,6 +83,13 @@ class _ENVIRONMENT:
             raise ValueError(
                 f"SESSION_KEY is too short: it signs the session cookie, so it must be a random value of at least "
                 f"{MIN_SESSION_KEY_LENGTH} characters (for example from `openssl rand -hex 32`)"
+            )
+        # empty counts as missing here too: `GITHUB_REDIRECT_URI=` would send GitHub no return address at all
+        if (self.GITHUB_CLIENT_ID or "").strip() and not (self.GITHUB_REDIRECT_URI or "").strip():
+            raise ValueError(
+                "Missing environment variable: GITHUB_REDIRECT_URI. GITHUB_CLIENT_ID turns the GitHub login on, and "
+                "the login needs this site's own callback address, for example https://<host>/auth/github "
+                "(https://<host>/tools/auth/github under ROOT_PATH=/tools), the same as in the GitHub OAuth app"
             )
 
 
