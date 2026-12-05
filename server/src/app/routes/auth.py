@@ -81,18 +81,40 @@ github = GitHubOAuth(ENVIRONMENT.GITHUB_CLIENT_ID, ENVIRONMENT.GITHUB_CLIENT_SEC
 
 
 def session_user_id(request: Request) -> Optional[int]:
-    """The id of the logged-in account, or None. It is all the session cookie says about the user."""
+    """The id of the account the session cookie names, or None. Whether the cookie is still a login is for
+    session_account to say: every route takes the user from there, never from this id alone."""
     user_id = request.session.get("user_id")
-    return user_id if isinstance(user_id, int) else None
+    return user_id if type(user_id) is int else None
+
+
+def session_account(request: Request, session: Session) -> Optional[User]:
+    """The account this request is logged in to, banned or not, or None. The cookie names an account and the
+    session_version it was issued with; it is a login only while the account still has that number. A logout
+    adds one (models.tools.end_sessions), so a cookie saved before it, in a copied browser profile or a backup,
+    no longer logs anyone in. A cookie without the number (issued before there was one) is no login either."""
+    user_id = session_user_id(request)
+    if user_id is None:
+        return None
+    version = request.session.get("session_version")
+    if type(version) is not int:
+        return None
+    user = get_user(session, user_id)
+    return user if user.session_version == version else None
+
+
+def start_session(request: Request, user: User) -> None:
+    """Make this browser's session a login of `user`: all the cookie holds is who, and which session_version."""
+    request.session.clear()  # nothing from an earlier login or an older cookie format is carried over
+    request.session["user_id"] = user.id
+    request.session["session_version"] = user.session_version
 
 
 def current_user(request: Request, session: Session) -> Optional[User]:
     """The logged-in user as the database has them now, or None when logged out or banned. The role and the
     ban are read on every request, so a change to either applies to the sessions that already exist."""
-    user_id = session_user_id(request)
-    if user_id is None:
+    user = session_account(request, session)
+    if user is None:
         return None
-    user = get_user(session, user_id)
     lift_expired_ban(session, user)
     return None if user.banned else user
 
@@ -149,7 +171,13 @@ async def login_button(request: Request):
 
 
 @router.post("/logout/button", response_class=HTMLResponse)
-async def logout(request: Request):
+async def logout(request: Request, session: SessionDep):
+    # Clearing the session only empties this browser's cookie; a copy of it kept elsewhere would stay a login.
+    # So the account's session_version moves on, which signs the account out everywhere, on every device.
+    # Only a cookie that is still a login may do that: an old copy must not be able to sign its owner out.
+    user = session_account(request, session)
+    if user is not None:
+        db.end_sessions(session, user.id)
     request.session.clear()
     return _login_button(request)
 
@@ -178,8 +206,7 @@ async def auth_github(request: Request, code: str, state: str, session: SessionD
         user.alias = account["login"]
         session.commit()
 
-    request.session.clear()  # nothing from an earlier login or an older cookie format is carried over
-    request.session["user_id"] = user.id
+    start_session(request, user)
     return RedirectResponse(url=(request.scope.get("root_path") or "") + "/")
 
 

@@ -8,8 +8,8 @@ from app.models import tools
 from app.routes import tools as tools_routes
 from sandboxcore.host import SandboxBusy, SandboxUnavailable, SignatureError, Source, SourceError, accept_source
 from sandboxcore.source import MAX_CODE_BYTES
-from app.models.tools import SessionDep, User, FilterDep, get_user, lift_expired_ban
-from app.routes.auth import current_user, session_user_id
+from app.models.tools import SessionDep, User, FilterDep, lift_expired_ban
+from app.routes.auth import current_user, session_account
 from app import TEMPLATES, ENVIRONMENT, logger
 from app.utility.build_files import MAX_BYTES, checked_meta, read_build_file
 from typing import Optional
@@ -135,10 +135,9 @@ def require_room_for_a_tool(session, user: User) -> None:
 
 def _uploader(request: Request, session) -> User:
     """The logged-in, unbanned user from the database (the cookie only says who is logged in)."""
-    user_id = session_user_id(request)
-    if user_id is None:
+    user: Optional[User] = session_account(request, session)  # None too for a cookie from before a logout
+    if user is None:
         raise HTTPException(status_code=404, detail="Uploading code requires login.")
-    user: User = get_user(session, user_id)
     lift_expired_ban(session, user)
     if user.banned:
         raise HTTPException(status_code=403, detail="This account is banned.")

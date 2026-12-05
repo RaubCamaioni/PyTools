@@ -59,8 +59,11 @@ def session_data(c):
     return json.loads(base64.b64decode(c.cookies["pytools_session"].strip('"').split(".")[0]))
 
 
-def test_the_cookie_holds_only_the_user_id(login):
-    assert session_data(login(admin=True)) == {"user_id": ME}
+def test_the_cookie_holds_only_the_user_id_and_its_session_version(login):
+    # who, and which of the account's logins (tests/test_session_logout.py); never the role or the alias
+    data = session_data(login(admin=True))
+    with db.Session(db.engine) as session:
+        assert data == {"user_id": ME, "session_version": session.get(db.User, ME).session_version}
 
 
 def test_a_removed_admin_role_reaches_an_existing_session(login):

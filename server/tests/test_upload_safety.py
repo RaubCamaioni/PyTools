@@ -93,7 +93,7 @@ def stored_code():
 
 
 def as_user(monkeypatch, user):
-    monkeypatch.setattr(upload_routes, "session_user_id", lambda request: user and user.id)
+    monkeypatch.setattr(upload_routes, "session_account", lambda request, session: user and db.get_user(session, user.id))
     return client(monkeypatch, StubRunner())
 
 

@@ -146,8 +146,10 @@ def http_post(base_url: str, owner: int) -> Post:
     if not ENVIRONMENT.SESSION_KEY:  # every upload would be refused as logged out
         raise SystemExit("pytools-admin: SESSION_KEY is empty; read the env file as systemd does, not with sh")
     with Session(engine) as session:
-        get_user(session, owner)  # the owner's account exists before its first upload
-    payload = base64.b64encode(json.dumps({"user_id": owner}).encode())
+        # the owner's account exists before its first upload; the cookie names its current session_version,
+        # as a login's does, and so stops working when the owner logs out on the site
+        session_version = get_user(session, owner).session_version
+    payload = base64.b64encode(json.dumps({"user_id": owner, "session_version": session_version}).encode())
     cookie = "pytools_session=" + TimestampSigner(ENVIRONMENT.SESSION_KEY).sign(payload).decode()
 
     def post(filename: str, code: bytes, form: dict[str, list[str]]) -> tuple[int, str]:

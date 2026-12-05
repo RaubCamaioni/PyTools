@@ -14,7 +14,7 @@ from sqlmodel import (
 import hashlib
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
-from sqlalchemy import func, inspect, or_, text
+from sqlalchemy import func, inspect, or_, text, update
 import json
 import logging
 import black
@@ -42,6 +42,10 @@ class User(SQLModel, table=True):
     banned_until: Optional[datetime] = Field(default=None)  # a ban lifts itself after this (UTC)
     # which GitHub account signs in to this one (github_hash()); empty until an older account's next sign-in
     github_hash: Optional[str] = Field(default=None, index=True, unique=True)
+    # Which of the account's logins still count. The session cookie carries the number it was issued with and is
+    # a login only while the two are equal; logging out adds one, which ends every cookie issued before, copies
+    # included (the cookie itself cannot be taken back: it lives in the browser, signed).
+    session_version: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     tools: Optional[list["Tool"]] = Relationship(back_populates="user")
 
     def __init__(self, **data: Any):
@@ -285,6 +289,13 @@ def has_reported(session: Session, user_id: int, tool_id: int) -> bool:
     return session.exec(select(Report).where(Report.user_id == user_id, Report.tool_id == tool_id)).first() is not None
 
 
+def end_sessions(session: Session, user_id: int) -> None:
+    """End every login of the account: no session cookie issued until now is accepted again."""
+    # counted in the database, so two logouts at the same moment cannot lose one
+    session.exec(update(User).where(User.id == user_id).values(session_version=User.session_version + 1))
+    session.commit()
+
+
 def get_user_by_id(session: Session, user_id: int) -> Optional[User]:
     return session.get(User, user_id)
 
@@ -333,6 +344,7 @@ MIGRATIONS = [
     ("tool", "preview_svg", "VARCHAR NOT NULL DEFAULT ''"),
     ("tool", "meta", "JSON"),
     ("user", "github_hash", "VARCHAR"),
+    ("user", "session_version", "INTEGER NOT NULL DEFAULT 0"),
 ]
 # indexes on those columns, named as create_all names them in a new database
 MIGRATION_INDEXES = [
