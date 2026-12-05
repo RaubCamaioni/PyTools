@@ -1263,6 +1263,22 @@ bag_clip:
   file: models/bag_clip.py
   categories: [home/kitchen]
   tags: [bag, clip, kitchen, spring, closure]
+ball_container_press_lid:
+  file: models/ball_container_press_lid.py
+  categories: [home/storage]
+  tags: [ball, sphere, container, hemisphere, snap, storage]
+ball_container_screw_lid:
+  file: models/ball_container_screw_lid.py
+  categories: [home/storage]
+  tags: [ball, sphere, container, hemisphere, screw, thread]
+ball_silica_gel_container_press_lid:
+  file: models/ball_silica_gel_container_press_lid.py
+  categories: [home/storage]
+  tags: [silica, gel, desiccant, ball, sphere, slotted, snap]
+ball_silica_gel_container_screw_lid:
+  file: models/ball_silica_gel_container_screw_lid.py
+  categories: [home/storage]
+  tags: [silica, gel, desiccant, ball, sphere, slotted, screw, thread]
 battery_tray:
   file: models/battery_tray.py
   categories: [home/storage, hardware/electronics]
@@ -1607,6 +1623,22 @@ rolling_pin_guides:
   file: models/rolling_pin_guides.py
   categories: [home/kitchen]
   tags: [rolling-pin, dough, baking, thickness, kitchen]
+round_container_press_lid:
+  file: models/round_container_press_lid.py
+  categories: [home/storage]
+  tags: [container, round, lid, snap, storage]
+round_container_screw_lid:
+  file: models/round_container_screw_lid.py
+  categories: [home/storage]
+  tags: [container, round, lid, screw, thread, jar]
+round_silica_gel_container_press_lid:
+  file: models/round_silica_gel_container_press_lid.py
+  categories: [home/storage]
+  tags: [silica, gel, desiccant, container, round, slotted, snap]
+round_silica_gel_container_screw_lid:
+  file: models/round_silica_gel_container_screw_lid.py
+  categories: [home/storage]
+  tags: [silica, gel, desiccant, container, round, slotted, screw, thread]
 router_shelf:
   file: models/router_shelf.py
   categories: [home/wall]
@@ -1651,6 +1683,10 @@ shim_set:
   file: models/shim_set.py
   categories: [workshop/shop-aids]
   tags: [shim, spacer, set, leveling, washer]
+silica_gel_container:
+  file: models/silica_gel_container.py
+  categories: [home/storage]
+  tags: [silica, gel, desiccant, container, slotted]
 sliding_lid_box:
   file: models/sliding_lid_box.py
   categories: [home/storage]
