@@ -2,7 +2,7 @@ import os
 import tempfile
 
 # the mandatory settings must exist before `app` is imported: _ENVIRONMENT raises otherwise
-os.environ.setdefault("SESSION_KEY", "test")
+os.environ.setdefault("SESSION_KEY", "test-session-key-of-at-least-32-characters")
 # a file-backed sqlite: `:memory:` would give the test client's thread an empty database
 _DB = tempfile.NamedTemporaryFile(prefix="pywebtools-test-", suffix=".db", delete=False)
 os.environ.setdefault("DATABASE", _DB.name)

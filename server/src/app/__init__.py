@@ -22,6 +22,8 @@ def _default_sandbox_image() -> str:
 
 
 REQUIRED_ENVIRONMENT = ("SESSION_KEY", "DATABASE")
+# the session cookie is only a signed user id: whoever can guess the key can sign in as anyone
+MIN_SESSION_KEY_LENGTH = 32
 
 
 def _owner_github_id() -> Optional[int]:
@@ -71,8 +73,14 @@ class _ENVIRONMENT:
 
     def __post_init__(self):
         for name in REQUIRED_ENVIRONMENT:
-            if getattr(self, name) is None:
+            # empty counts as missing: `SESSION_KEY=` in the env file would sign every cookie with no secret
+            if not (getattr(self, name) or "").strip():
                 raise ValueError(f"Missing environment variable: {name}")
+        if len(self.SESSION_KEY.strip()) < MIN_SESSION_KEY_LENGTH:
+            raise ValueError(
+                f"SESSION_KEY is too short: it signs the session cookie, so it must be a random value of at least "
+                f"{MIN_SESSION_KEY_LENGTH} characters (for example from `openssl rand -hex 32`)"
+            )
 
 
 ENVIRONMENT = _ENVIRONMENT()

@@ -224,6 +224,9 @@ def test_creating_refuses_an_empty_session_key(monkeypatch):
 
     from app import ENVIRONMENT
 
-    monkeypatch.setattr("app.ENVIRONMENT", dataclasses.replace(ENVIRONMENT, SESSION_KEY=""))
+    # set after the copy is made: the app itself no longer starts with an empty key
+    empty = dataclasses.replace(ENVIRONMENT)
+    empty.SESSION_KEY = ""
+    monkeypatch.setattr("app.ENVIRONMENT", empty)
     with pytest.raises(SystemExit, match="SESSION_KEY"):
         admin_cli.http_post("http://app", OWNER)
